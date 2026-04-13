@@ -1,0 +1,263 @@
+﻿#include<iostream>
+using namespace std;
+#include<vector>
+#include<string>
+#include <algorithm>
+#include <ctime>
+#include <random>
+
+//定义单张卡牌面额
+struct Card
+{
+	int rank; //点数 由于去除了花牌，点数1-10；将A看作1，简化代码
+	string suit; //花色 
+
+};
+
+//每个人手上5张牌封装，功能有计算牌的最终点数，以及牌的倍数
+class Hand
+{
+public:
+	vector<Card>cards;  //5张牌的容器
+	int bullLevel; //存储牌的最终点数（相对大小，利于直接比较大小）
+
+	void reset() 
+	{
+		cards.clear(); 
+		bullLevel = 0; 
+	}
+
+	//算点数
+	void caculate()
+	{
+		int total=0;
+		bool hasbull = false;
+		for (int l = 0; l < 5; l++)
+		{
+			total += cards[l].rank;
+		}
+		for (int i = 0; i < 5; i++)
+		{
+			for (int j = i + 1; j < 5; j++)
+			{
+				for (int k = j + 1; k < 5; k++)
+				{
+					int sum = cards[i].rank + cards[j].rank + cards[k].rank;
+					if (sum % 10 == 0)
+					{
+						if ((total - sum) % 10 == 0)
+						{
+							bullLevel = 10;
+						}
+						else
+						{
+							bullLevel = (total - sum) % 10;
+						}
+						hasbull = true;
+					}
+				}
+			}
+		}
+		if (!hasbull)
+		{
+			bullLevel = 0;
+		}
+	}
+	
+	//算倍数
+	int getMultiplier() const {
+		if (bullLevel == 11) return 5;
+		if (bullLevel == 10) return 3;
+		if (bullLevel >= 7) return 2;
+		return 1;
+	}
+
+};
+
+//封装玩家
+class Player
+{
+public:
+	Player(string name,long long chips,bool human)
+	{
+		this->m_Name = name;
+		this->chips = chips;
+		this->isHuman = human;
+	}
+	string m_Name;    //玩家姓名
+	long long chips;  //余额
+	long long currentBet;  //下注
+	Hand hand;      //手上的牌
+	bool isBanker;  //是否是庄
+	bool isHuman;   //是否是真人
+
+	void placeBet()//区分人机下注
+	{
+		if (isBanker)
+		{
+			this->currentBet = 0;
+			return;
+		}
+		if (isHuman)
+		{
+			cout << "请输入下注数额：   （余额为：" << this->chips << "）" << endl;
+			long long bet;
+			while (true)
+			{
+				cin >> bet;
+				if (bet > this->chips || bet <= 0)
+				{
+					cout << "输入有误，请重新输入" << endl;
+				}
+				else
+				{
+					break;
+				}
+			}
+			this->currentBet = bet;
+			
+		}
+		else
+		{
+			this->currentBet = this->chips / 10;
+			cout << "-----电脑自动下注成功-----" << endl;
+		}
+		
+	}
+
+
+};
+
+//游戏控制台，相当于发牌手和裁判
+class bullGame
+{
+public:
+	vector<Card> deck;
+	vector<Player> players;
+	vector<string> all_suit;
+	
+
+	bullGame()
+	{
+		all_suit.push_back("梅花");
+		all_suit.push_back("方块");
+		all_suit.push_back("黑桃");
+		all_suit.push_back("红桃");
+
+		Card c;
+
+		for (int i = 0; i < 4; i++)
+		{
+			for (int j = 1; j < 11; j++)
+			{
+				c.rank = j;
+				c.suit = all_suit[i];
+				deck.push_back(c);
+			}
+		}
+		players.push_back(Player("你", 2000, true));
+		players.push_back(Player("电脑A", 2000, false));
+		players.push_back(Player("电脑B", 2000, false));
+		players.push_back(Player("电脑C", 2000, false));
+	}
+
+	void runRound()
+	{
+		std::random_device rd;
+		std::mt19937 g(rd());
+		static int turn = 0;
+		int bIdx = turn % 4;
+		for (int i = 0; i < 4; ++i) players[i].isBanker = (i == bIdx);  //定庄
+
+		cout << "\n========= 庄家: " << players[bIdx].m_Name << " =========" << endl;
+
+		// 下注 -> 洗牌 -> 发牌 -> 计算 (顺序执行)
+		for (int i = 0; i < 3; i++)
+		{
+			if (i != bIdx)
+			{
+				players[i].placeBet();
+			}
+		}
+
+		//洗牌
+		shuffle(deck.begin(), deck.end(), g);
+
+		//发牌
+		for (int i = 0; i < 4; i++)
+		{
+			players[i].hand.reset();
+			for (int j = 0; j < 5; j++)
+			{
+				players[i].hand.cards.push_back(deck[i*5+j]);
+			}
+			players[i].hand.caculate();
+		}
+
+		//计算
+		cout << endl;
+		string names[] = { "没牛", "牛1", "牛2", "牛3", "牛4", "牛5", "牛6", "牛7", "牛8", "牛9", "牛牛"};
+		for (int i = 0; i < 4; i++)  //三玩家分别和庄家比
+		{
+			if (i == bIdx)
+			{
+				continue;  //跳过庄家
+			}
+			cout << players[i].m_Name << " " << names[players[i].hand.bullLevel] << " vs "
+				<< players[bIdx].m_Name << " " << names[players[bIdx].hand.bullLevel] << endl;
+
+			if (players[i].hand.bullLevel > players[bIdx].hand.bullLevel)
+			{
+				long long amt = players[i].currentBet * players[i].hand.getMultiplier();
+				players[i].chips += amt;
+				players[bIdx].chips -= amt;
+				cout << players[i].m_Name << "赢： " << amt << endl;
+				cout << players[i].m_Name << "余额： " << players[i].chips << endl;
+				cout << players[bIdx].m_Name << "余额： " << players[bIdx].chips << endl;
+				cout << "-------------------------------" << endl;
+			}
+			else if(players[i].hand.bullLevel < players[bIdx].hand.bullLevel)
+			{
+				long long amt = players[i].currentBet * players[i].hand.getMultiplier();
+				players[i].chips -= amt;
+				players[bIdx].chips += amt;
+				cout << players[bIdx].m_Name<< "赢： " << amt << endl;
+				cout << players[i].m_Name << "余额： " << players[i].chips << endl;
+				cout << players[bIdx].m_Name << "余额： " << players[bIdx].chips << endl;
+				cout << "-------------------------------" << endl;
+			}
+			else 
+			{
+				cout << "平局" << endl;
+				cout << players[i].m_Name << "余额： " << players[i].chips << endl;
+				cout << players[bIdx].m_Name << "余额： " << players[bIdx].chips << endl;
+				cout << "-------------------------------" << endl;
+			}
+		}
+		turn++;
+		if (players[0].chips <= 0 || players[1].chips <= 0 || players[2].chips <= 0 || players[3].chips <= 0)
+		{
+			return;
+		}
+	}
+};
+
+
+int main()
+{
+	cout << "------------欢迎游玩斗牛游戏------------" << endl;
+	bullGame game;
+	string input;
+
+	while (true) {
+		game.runRound();
+		cout << "\n任意键继续下一局，输入 q 退出: ";
+		cin >> input;
+		if (input == "q" || input == "Q") break;
+	}
+
+	cout << "游戏结束，欢迎下次再来！" << endl;
+
+	system("pause");
+	return 0;
+}
